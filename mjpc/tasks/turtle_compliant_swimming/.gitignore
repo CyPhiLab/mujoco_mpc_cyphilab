@@ -3,3 +3,4 @@ _design_*.xml
 *.tmp
 results/trajopt/*.pkl
 results/design_study/renders/*.mp4
+results/pressure/data/*.npz
