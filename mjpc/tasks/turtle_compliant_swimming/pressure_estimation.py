@@ -97,7 +97,14 @@ def wind_fn(c):
   return f
 
 
-SHELL_GEOMS = None
+# Phase 3 robustness: MuJoCo's fluid coefficients scaled +-50 % (make_model fluid_scale).
+# "kutta" is the lift term, "blunt"/"slender" the drag terms.
+FLUID = {
+    "all0.5": dict(kutta=0.5, blunt=0.5, slender=0.5),
+    "all1.5": dict(kutta=1.5, blunt=1.5, slender=1.5),
+    "lift0.5": dict(kutta=0.5, blunt=1.5, slender=1.5),   # less lift, more drag (stall-like)
+    "lift1.5": dict(kutta=1.5, blunt=0.5, slender=0.5),   # more lift, less drag
+}
 
 
 def scale_shell_drag(model, s):
@@ -109,13 +116,18 @@ def scale_shell_drag(model, s):
 
 def episode(args):
   """Simulate one condition; return stroke-binned features and targets."""
-  c, seed, strokes = args
+  c, seed, strokes = args[:3]
+  opts = args[3] if len(args) > 3 else {}  # abs1check: est (Estimation kwargs), specs, twist
+  types = opts.get("specs", TYPES)
+  est = ps.Estimation(**opts["est"]) if "est" in opts else None
   rng = np.random.default_rng(seed + 7)
-  model, acts, d = ps.make_model("xw540_3s", "locked", blade_scale=float(np.exp(c["log_k"])))
+  model, acts, d = ps.make_model("xw540_3s", "locked", blade_scale=float(np.exp(c["log_k"])),
+                                 fluid_scale=FLUID.get(c.get("fluid")))
   scale_shell_drag(model, float(np.exp(c["log_drag"])))
   knobs = {k: c[k] for k in KNOBS}
   period = gs.BASE_PERIOD / knobs["cadence"]
-  r = ps.run(model, acts, d, knobs, strokes * period, wind=wind_fn(c), push=np.array(c["push"]), seed=seed)
+  r = ps.run(model, acts, d, knobs, strokes * period, wind=wind_fn(c), push=np.array(c["push"]), seed=seed,
+             est=est, specs=None if "specs" not in opts else types)
   if r is None:
     return None
   T = len(r["t"])
@@ -139,7 +151,10 @@ def episode(args):
   ns = int(np.floor(ph.max()))
   keep = (ph >= SKIP) & (ph < ns)
   P = ps.stroke_bins(ph[keep] - SKIP, proprio[keep], NB)
-  press = {t: ps.stroke_bins(ph[keep] - SKIP, r[f"meas_{t}"][keep], NB) for t in TYPES}
+  press = {t: ps.stroke_bins(ph[keep] - SKIP, r[f"meas_{t}"][keep], NB) for t in types}
+  if opts.get("twist"):  # measured passive blade twist (e.g. a hall / strain sensor), 0.5 deg noise
+    tw = r["twist"] + np.radians(0.5) * rng.standard_normal(r["twist"].shape)
+    press["twist"] = ps.stroke_bins(ph[keep] - SKIP, tw[keep], NB)
   S = P.shape[0]
   si = np.floor(ph[keep] - SKIP).astype(int)
   tgt = np.zeros((S, len(TARGETS)))
@@ -150,9 +165,9 @@ def episode(args):
               thrust[keep][m, 0].mean(), thrust[keep][m, 1].mean(),
               load[keep][m, 0].mean(), load[keep][m, 1].mean(), c["log_k"], c["log_drag"]]
   cmd = np.tile([c[k] for k in KNOBS], (S, 1))
-  ok = np.isfinite(P).all((1, 2)) & np.all([np.isfinite(press[t]).all((1, 2)) for t in TYPES], 0)
+  ok = np.isfinite(P).all((1, 2)) & np.all([np.isfinite(press[t]).all((1, 2)) for t in press], 0)
   return dict(P=P[ok].astype(np.float32), cmd=cmd[ok], tgt=tgt[ok],
-              **{f"X_{t}": press[t][ok].astype(np.float32) for t in TYPES})
+              **{f"X_{t}": press[t][ok].astype(np.float32) for t in press})
 
 
 _AREA = None
@@ -172,6 +187,11 @@ def cmd_data(args):
   seed0 = {"train": 0, "test": 100000, "ood": 200000}[args.split]
   rng = np.random.default_rng(seed0)
   conds = [sample_condition(rng, args.split) for _ in range(args.episodes)]
+  name = args.split
+  if args.fluid:
+    for c in conds:
+      c["fluid"] = args.fluid
+    name = f"{args.split}_{args.fluid}"
   jobs = [(c, seed0 + i, args.strokes) for i, c in enumerate(conds)]
   t0 = time.time()
   res = []
@@ -184,9 +204,9 @@ def cmd_data(args):
   print(f"{len(good)}/{len(res)} episodes usable")
   out = {k: np.concatenate([r[k] for _, r in good]) for k in good[0][1]}
   out["group"] = np.concatenate([np.full(len(r["tgt"]), i) for i, r in good])
-  np.savez_compressed(DATA / f"{args.split}.npz", names=names, **out)
-  (DATA / f"{args.split}_conditions.json").write_text(json.dumps(conds))
-  print(f"wrote {DATA / (args.split + '.npz')}: {len(out['tgt'])} strokes")
+  np.savez_compressed(DATA / f"{name}.npz", names=names, **out)
+  (DATA / f"{name}_conditions.json").write_text(json.dumps(conds))
+  print(f"wrote {DATA / (name + '.npz')}: {len(out['tgt'])} strokes")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -305,6 +325,115 @@ def cmd_placement(args):
   (OUT / f"placement_{args.type}.json").write_text(json.dumps(out, indent=1))
 
 
+ABS1_VARIANTS = {
+    # default pose estimate (IMU bias 0.5 deg, blade twist from the static prior)
+    "base": dict(specs=["diff", "abs1"], est={}, twist=True),
+    # hydrostatic correction told the true blade shape: removes the deflection channel
+    "blade_known": dict(specs=["abs1"], est=dict(blade_known=True)),
+    # a worse IMU (2 deg attitude bias)
+    "att2": dict(specs=["abs1"], est=dict(att_bias=2.0)),
+}
+
+
+def cmd_abs1check(args):
+  """Is the single-face absolute sensor's blade-stiffness estimate real? Hypothesis: its
+  hydrostatic residual rho g (z_true - z_estimated) depends on the real blade deflection, so the
+  sensor doubles as a deflection sensor. Same conditions, three pose-estimate variants, plus a
+  directly measured blade twist for comparison."""
+  path = DATA / "abs1check.npz"
+  if not args.fit_only:
+    _init_area()
+    rng = np.random.default_rng(300000)
+    n = args.episodes_train + args.episodes_test
+    conds = [sample_condition(rng, "test") for _ in range(n)]
+    jobs = [(c, 300000 + i, 10, ABS1_VARIANTS[v]) for v in ABS1_VARIANTS for i, c in enumerate(conds)]
+    t0 = time.time()
+    with ProcessPoolExecutor(args.processes) as ex:
+      res = list(ex.map(episode, jobs, chunksize=2))
+    print(f"{len(jobs)} episodes, {time.time() - t0:.0f} s", flush=True)
+    out = {}
+    for k, v in enumerate(ABS1_VARIANTS):
+      rr = res[k * n:(k + 1) * n]
+      good = [i for i, r in enumerate(rr) if r is not None and len(r["tgt"])]
+      out[v] = (good, rr)
+    common = sorted(set.intersection(*[set(g) for g, _ in out.values()]))
+    z = {}
+    for v, (_, rr) in out.items():
+      for key in rr[common[0]]:
+        if key.startswith("X_"):
+          z[f"{v}:{key}"] = np.concatenate([rr[i][key] for i in common])
+    base = out["base"][1]
+    for key in ("P", "cmd", "tgt"):
+      z[key] = np.concatenate([base[i][key] for i in common])
+    z["group"] = np.concatenate([np.full(len(base[i]["tgt"]), i) for i in common])
+    np.savez_compressed(path, n_train=args.episodes_train, **z)
+  Z = dict(np.load(path))
+  tr = Z["group"] < int(Z["n_train"])
+  D = {k: v for k, v in Z.items() if k not in ("group", "n_train")}
+  feats = [("proprio", None), ("+ diff", "base:X_diff"), ("+ abs1", "base:X_abs1"),
+           ("+ abs1, blade shape known", "blade_known:X_abs1"), ("+ abs1, IMU bias 2 deg", "att2:X_abs1"),
+           ("+ measured blade twist", "base:X_twist")]
+  base = np.concatenate([D["P"].reshape(len(D["P"]), -1), D["cmd"]], 1)
+  rows = []
+  for label, key in feats:
+    X = base if key is None else np.concatenate([base, D[key].reshape(len(base), -1)], 1)
+    mdl = ridge_fit(X[tr], D["tgt"][tr])
+    r2, rmse = score(D["tgt"][~tr], mdl.predict(X[~tr]))
+    rows.append(dict(features=label, r2=r2.tolist(), rmse=rmse.tolist()))
+    print(f"{label:28s} " + " ".join(f"{t}={v:5.2f}" for t, v in zip(TARGETS, r2)), flush=True)
+  # the residual itself: abs1 minus the ideal dp, stroke-mean at the tip segment, vs log k
+  info = dict(targets=TARGETS, rows=rows, n_train_strokes=int(tr.sum()), n_test_strokes=int((~tr).sum()))
+  (OUT / "abs1check.json").write_text(json.dumps(info, indent=1))
+  print(f"wrote {OUT / 'abs1check.json'}")
+
+
+def cmd_robust(args):
+  """Phase 3: the headline estimation numbers with MuJoCo's fluid coefficients scaled +-50 %.
+  retrained: fit and test in the scaled fluid (does the conclusion hold in a different fluid?)
+  nominal_model: fit on the nominal fluid, test in the scaled one (sim-to-real mismatch)."""
+  sets = [("proprio", None), ("both", "diff")]
+  tr0, te0 = load("train"), load("test")
+  nominal = {}
+  out = dict(targets=TARGETS, variants={})
+  res = {}
+  for kind, pt in sets:
+    label = kind if pt is None else f"{kind}:{pt}"
+    nominal[label] = ridge_fit(features(tr0, kind, pt), tr0["tgt"])
+    res[label] = score(te0["tgt"], nominal[label].predict(features(te0, kind, pt)))[0].tolist()
+  out["variants"]["nominal"] = dict(retrained=res, nominal_model=res)
+  # the scaled-fluid training sets have 200 episodes: a matched-size nominal reference
+  sub = {k: (v[tr0["group"] < 200] if k not in ("names",) else v) for k, v in tr0.items()}
+  res = {}
+  for kind, pt in sets:
+    label = kind if pt is None else f"{kind}:{pt}"
+    mdl = ridge_fit(features(sub, kind, pt), sub["tgt"])
+    res[label] = score(te0["tgt"], mdl.predict(features(te0, kind, pt)))[0].tolist()
+  out["variants"]["nominal_200ep"] = dict(retrained=res)
+  for f in FLUID:
+    if not (DATA / f"train_{f}.npz").exists():
+      continue
+    tr, te = load(f"train_{f}"), load(f"test_{f}")
+    r = dict(retrained={}, nominal_model={}, rmse={})
+    for kind, pt in sets:
+      label = kind if pt is None else f"{kind}:{pt}"
+      mdl = ridge_fit(features(tr, kind, pt), tr["tgt"])
+      r2, rmse = score(te["tgt"], mdl.predict(features(te, kind, pt)))
+      r["retrained"][label], r["rmse"][label] = r2.tolist(), rmse.tolist()
+      yh = nominal[label].predict(features(te, kind, pt))
+      r2n, rmsen = score(te["tgt"], yh)
+      r["nominal_model"][label] = r2n.tolist()
+      r.setdefault("rmse_nominal_model", {})[label] = rmsen.tolist()
+      r.setdefault("bias_nominal_model", {})[label] = (yh - te["tgt"]).mean(0).tolist()
+    r["speed_mean"] = float(te["tgt"][:, 0].mean())
+    out["variants"][f] = r
+  for v, r in out["variants"].items():
+    for mode in ("retrained", "nominal_model"):
+      for label, r2 in r.get(mode, {}).items():
+        print(f"{v:8s} {mode:13s} {label:10s} " + " ".join(f"{t}={x:5.2f}" for t, x in zip(TARGETS, r2)))
+  (OUT / "robust.json").write_text(json.dumps(out, indent=1))
+  print(f"wrote {OUT / 'robust.json'}")
+
+
 def main():
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   sub = p.add_subparsers(dest="cmd", required=True)
@@ -313,6 +442,8 @@ def main():
   s.add_argument("--split", choices=["train", "test", "ood"], default="train")
   s.add_argument("--strokes", type=int, default=8)
   s.add_argument("--processes", type=int, default=os.cpu_count())
+  s.add_argument("--fluid", choices=list(FLUID), default=None,
+                 help="scaled fluid coefficients (writes <split>_<fluid>.npz)")
   s = sub.add_parser("fit")
   s.add_argument("--estimators", nargs="+", default=["ridge", "mlp"])
   s = sub.add_parser("placement")
@@ -320,8 +451,15 @@ def main():
   s.add_argument("--targets", nargs="+", default=["v_water", "thrust_L", "log_k", "log_drag"])
   s.add_argument("--max-sites", type=int, default=4)
   s.add_argument("--alpha", type=float, default=100.0)
+  s = sub.add_parser("abs1check")
+  s.add_argument("--episodes-train", type=int, default=200)
+  s.add_argument("--episodes-test", type=int, default=60)
+  s.add_argument("--processes", type=int, default=os.cpu_count())
+  s.add_argument("--fit-only", action="store_true")
+  sub.add_parser("robust")
   args = p.parse_args()
-  {"data": cmd_data, "fit": cmd_fit, "placement": cmd_placement}[args.cmd](args)
+  {"data": cmd_data, "fit": cmd_fit, "placement": cmd_placement,
+   "abs1check": cmd_abs1check, "robust": cmd_robust}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ tracking) is left untouched.
 | `analyze_runs.py` | compares runs (table + plots) and extracts a phase-averaged gait from a run |
 | `gait_study.py` | fast open-loop study / CMA-ES search over stroke rate and amplitudes, optionally with the shell's attitude locked; exports gaits for `--gait_csv` |
 | `render_run.py` | renders one or more runs side by side to MP4 |
+| `pressure_*.py` | flipper pressure-sensing study: virtual sensors, estimation, closed loop, figures ([PRESSURE_STUDY.md](PRESSURE_STUDY.md)) |
 
 ## Updating the model from turtle_simulator
 
@@ -106,3 +107,6 @@ The summary skips the first two strokes and averages over whole strokes after th
 See [RESULTS.md](RESULTS.md) (the current robot) and [DESIGN_STUDY.md](DESIGN_STUDY.md)
 (motor, transmission and articulation upgrades: `design_study.py`, `turtle_gait_opt.py`,
 `--task_xml` design variants with motor torque-speed envelopes).
+[PRESSURE_STUDY.md](PRESSURE_STUDY.md) asks whether pressure sensors in the front flippers
+would help the robot beyond its encoders, motor current, IMU and depth sensor
+(`pressure_sensors.py`, `pressure_estimation.py`, `pressure_control.py`, `pressure_plots.py`).

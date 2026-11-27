@@ -523,6 +523,13 @@ class Recorder:
                                   "heading", "wind", "thrust", "dp_true", "dp_mean", "alpha")}
     self.meas = {s.name: [] for s in bank.specs} if bank else {}
     self._prev_v = None
+    # passive blade twist (sum of the 8 spring joints per side): ground truth for a measured-
+    # deflection comparison (pressure_estimation.py abs1check)
+    try:
+      self.tw = [[model.joint(f"shoulder{s}3_twist{i}").qposadr[0] for i in range(1, 9)] for s in "LR"]
+      self.rows["twist"] = []
+    except KeyError:
+      self.tw = None
 
   def __call__(self, data, phase, ev, port_world):
     m = self.m
@@ -547,6 +554,8 @@ class Recorder:
     r["dp_true"].append(ev["dp"])
     r["dp_mean"].append(ev["dp_mean"])
     r["alpha"].append(ev["alpha"])
+    if self.tw is not None:
+      r["twist"].append([data.qpos[a].sum() for a in self.tw])
 
   def add_meas(self, meas):
     for k, v in meas.items():

@@ -39,12 +39,14 @@ GAIT = "xw540_3s_e0.12"  # baseline robot at its efficient cruise gait (0.12 m/s
 # Estimators from the Phase 1 dataset
 # ----------------------------------------------------------------------------------------------
 _EST = {}
+TRAIN = "train"   # dataset the estimators are fit on (--train)
+FLUID = None      # pe.FLUID key: fluid coefficients of the closed-loop sim (--fluid)
 
 
 def estimator(target, kind, ptype):
   key = (target, kind, ptype)
   if key not in _EST:
-    tr = pe.load("train")
+    tr = pe.load(TRAIN)
     X = pe.features(tr, kind, ptype)
     y = tr["tgt"][:, pe.TARGETS.index(target)]
     _EST[key] = pe.ridge_fit(X, y[:, None])
@@ -74,7 +76,7 @@ def predict(target, cond, rec, stroke, knobs, rng, ptype):
   cmd[0, pe.KNOBS.index("roll")] *= knobs.get("roll_scale", 1.0)
   D = {"P": P, "cmd": cmd, f"X_{ptype}": X}
   kind = "proprio" if cond == "proprio" else "both"
-  return float(estimator(target, kind, ptype).predict(pe.features(D, kind, ptype))[0, 0])
+  return float(np.ravel(estimator(target, kind, ptype).predict(pe.features(D, kind, ptype)))[0])
 
 
 def truth(rec, stroke, what):
@@ -93,7 +95,8 @@ def elec_power(res, acts):
   """Mean electrical power over strokes >= start (motor model of design_study.simulate)."""
   km = np.array([ds.MOTORS[a["motor"]]["km"] for a in acts])
   eta = np.array([a["eta"] for a in acts])
-  tau, w = res["tau"], res["dq"]
+  cmat = np.array([a["coef"] for a in acts])  # actuator length = coef . joint q
+  tau, w = res["tau"], res["dq"] @ cmat.T     # motor torque, actuator velocity
   F = tau * eta
   pm = np.where(F * w > 0, F * w / eta, F * w * eta)
   return np.clip(pm + (tau / km)**2, 0, None).sum(1)
@@ -129,7 +132,8 @@ def speed_episode(job):
   cond, seed, strokes, ptype = job
   rng = np.random.default_rng(seed)
   c = disturbance(rng)
-  model, acts, d = ps.make_model("xw540_3s", "locked", blade_scale=float(np.exp(c["log_k"])))
+  model, acts, d = ps.make_model("xw540_3s", "locked", blade_scale=float(np.exp(c["log_k"])),
+                                 fluid_scale=pe.FLUID.get(FLUID))
   pe.scale_shell_drag(model, float(np.exp(c["log_drag"])))
   knobs = ps.best_gait(GAIT)
   target = 0.12
@@ -235,7 +239,8 @@ def feather_episode(job):
   c = disturbance(rng)
   # stiffness spread over the whole table range; the other disturbances as in `speed`
   c["log_k"] = float(rng.uniform(np.log(BLADE_SCALES[0]), np.log(BLADE_SCALES[-1])))
-  model, acts, d = ps.make_model("xw540_3s", "locked", blade_scale=float(np.exp(c["log_k"])))
+  model, acts, d = ps.make_model("xw540_3s", "locked", blade_scale=float(np.exp(c["log_k"])),
+                                 fluid_scale=pe.FLUID.get(FLUID))
   pe.scale_shell_drag(model, float(np.exp(c["log_drag"])))
   knobs = ps.best_gait(GAIT)
   ctl = Feather(cond, ptype, np.random.default_rng(seed + 1), c["log_k"], twist_policy())
@@ -258,9 +263,11 @@ def feather_episode(job):
 # ----------------------------------------------------------------------------------------------
 class HeadingHold:
   """turn (L/R stroke asymmetry) per stroke. Every condition except `open` runs a PI loop on the
-  IMU heading. `pressure` and `oracle` add a feedforward from the left/right blade thrust
-  asymmetry (estimated from the sensors / true): the part of the asymmetry the turn command does
-  not explain (asym ~ 1.25 turn) is the disturbance, and is cancelled before it turns the robot."""
+  IMU heading (`imu` is that alone). `proprio`, `pressure` and `oracle` add a feedforward from
+  the left/right blade thrust asymmetry (estimated from motor current etc. / plus pressure /
+  true): the part of the asymmetry the turn command does not explain (asym ~ 1.25 turn) is the
+  disturbance, and is cancelled before it turns the robot. Giving `proprio` the feedforward too
+  keeps the comparison fair: Phase 1 found motor current alone estimates blade thrust well."""
 
   # calibration (open loop, cruise gait, turn = 0.2 for 4 strokes): heading -61 deg, blade
   # thrust L/R 1.35 / 0.82 N -> +turn yaws negative at ~1.3 rad per stroke per unit turn, and the
@@ -284,7 +291,7 @@ class HeadingHold:
     yaw_m = yaw + np.radians(0.5) * self.rng.standard_normal()  # IMU heading noise
     self.integ += yaw_m
     asym = np.nan
-    if self.cond in ("pressure", "oracle"):
+    if self.cond in ("proprio", "pressure", "oracle"):
       if self.cond == "oracle":
         r = rec.rows
         ph = np.asarray(r["phase"])
@@ -292,8 +299,8 @@ class HeadingHold:
         th = np.asarray(r["thrust"])[m]
         tl, tr = -th[:, 1].mean(), -th[:, 4].mean()
       else:
-        tl = predict("thrust_L", "pressure", rec, stroke, k, self.rng, self.ptype)
-        tr = predict("thrust_R", "pressure", rec, stroke, k, self.rng, self.ptype)
+        tl = predict("thrust_L", self.cond, rec, stroke, k, self.rng, self.ptype)
+        tr = predict("thrust_R", self.cond, rec, stroke, k, self.rng, self.ptype)
       asym = (tl - tr) / max(1e-6, abs(tl) + abs(tr))
       dist = asym - self.ASYM_GAIN * k.get("turn", 0.0)
       self.ff = (1 - self.smooth) * self.ff + self.smooth * (-dist / self.ASYM_GAIN)
@@ -309,7 +316,7 @@ def heading_episode(job):
   # one blade 2-4x stiffer or softer than the other (damage, moulding variation), plus gusts
   ratio = float(np.exp(rng.uniform(np.log(2), np.log(4)) * rng.choice([-1, 1])))
   c = disturbance(rng, mild=True)
-  model, acts, d = ps.make_model("xw540_3s", "yaw")
+  model, acts, d = ps.make_model("xw540_3s", "yaw", fluid_scale=pe.FLUID.get(FLUID))
   _scale_one_blade(model, "R", ratio)
   knobs = ps.best_gait(GAIT)
   ctl = HeadingHold(cond, ptype, np.random.default_rng(seed + 1))
@@ -323,9 +330,12 @@ def heading_episode(job):
   pos = res["pos"]
   # cross-track drift relative to the initial heading after the run
   late = log[:, 0] >= 4
+  # water-relative cross-track drift (the current's drift is not the controller's to fix)
+  vx_w = res["vel"][:, 0] - res["wind"][:, 0]
+  xt_w = float(np.sum(vx_w) * model.opt.timestep)
   return dict(cond=cond, seed=seed, ratio=ratio, yaw_rms=float(np.sqrt((yaw[late]**2).mean())),
               yaw_max=float(np.abs(yaw).max()), cross_track=float(pos[-1, 0] - pos[0, 0]),
-              log=log.tolist())
+              cross_track_water=xt_w, log=log.tolist())
 
 
 def _scale_one_blade(model, side, ratio):
@@ -340,26 +350,27 @@ def _scale_one_blade(model, side, ratio):
 
 
 # ----------------------------------------------------------------------------------------------
-def run_jobs(fn, args, name):
-  jobs = [(c, 1000 + i, args.strokes, args.ptype) for i in range(args.episodes) for c in CONDITIONS]
+def run_jobs(fn, args, name, conditions=CONDITIONS):
+  jobs = [(c, 1000 + i, args.strokes, args.ptype) for i in range(args.episodes) for c in conditions]
   # warm the estimator cache in the parent so forked workers share it
   for t in ("v_water", "log_k", "thrust_L", "thrust_R"):
     for kind in ("proprio", "both"):
       estimator(t, kind, args.ptype)
   with ProcessPoolExecutor(args.processes) as ex:
     rows = [r for r in ex.map(fn, jobs) if r is not None]
-  path = OUT / f"control_{name}_{args.ptype}.json"
+  tag = "".join(f"_{x}" for x in (FLUID, None if TRAIN == "train" else TRAIN) if x)
+  path = OUT / f"control_{name}_{args.ptype}{tag}.json"
   path.write_text(json.dumps(rows))
   return rows
 
 
-def summarize(rows, keys):
+def summarize(rows, keys, conditions=CONDITIONS):
   out = {}
-  for c in CONDITIONS:
+  for c in conditions:
     rr = [r for r in rows if r["cond"] == c]
     out[c] = {k: (float(np.mean([r[k] for r in rr])), float(np.std([r[k] for r in rr]))) for k in keys}
     out[c]["n"] = len(rr)
-    print(f"{c:9s} n={len(rr):3d} " + " ".join(f"{k}={m:.4g}±{s:.2g}" for k, (m, s) in out[c].items() if k != "n"))
+    print(f"{c:9s} n={len(rr):3d} " + " ".join(f"{k}={v[0]:.4g}±{v[1]:.2g}" for k, v in out[c].items() if k != "n"))
   return out
 
 
@@ -374,8 +385,9 @@ def cmd_feather(args):
 
 
 def cmd_heading(args):
-  rows = run_jobs(heading_episode, args, "heading")
-  summarize(rows, ["yaw_rms", "yaw_max", "cross_track"])
+  conds = ["open", "imu"] + CONDITIONS[1:]
+  rows = run_jobs(heading_episode, args, "heading", conds)
+  summarize(rows, ["yaw_rms", "yaw_max", "cross_track", "cross_track_water"], conds)
 
 
 def main():
@@ -387,9 +399,14 @@ def main():
     s.add_argument("--episodes", type=int, default=12)
     s.add_argument("--strokes", type=int, default=16)
     s.add_argument("--ptype", default="diff")
+    s.add_argument("--fluid", choices=list(pe.FLUID), default=None,
+                   help="scale the sim's fluid coefficients (estimators stay as trained)")
+    s.add_argument("--train", default="train", help="dataset to fit the estimators on")
   s = sub.add_parser("twist-table")
   s.add_argument("--strokes", type=int, default=6)
   args = p.parse_args()
+  global TRAIN, FLUID
+  TRAIN, FLUID = getattr(args, "train", "train"), getattr(args, "fluid", None)
   {"speed": cmd_speed, "feather": cmd_feather, "heading": cmd_heading,
    "twist-table": cmd_twist_table}[args.cmd](args)
 
