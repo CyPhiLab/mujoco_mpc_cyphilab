@@ -117,6 +117,21 @@ paired pressure - proprio, yaw_rms: -0.45 +- 0.058 (se, n=20)
 
 speed hold, fluid nominal: open 23.6 +- 5.3 mm/s, proprio 6.9 +- 4.2 mm/s, pressure 4.8 +- 2.9 mm/s, oracle 3.6 +- 3.1 mm/s
 speed hold, fluid all0.5: open 23.8 +- 7.7 mm/s, proprio 46.3 +- 35.6 mm/s, pressure 46.5 +- 35.2 mm/s, oracle 3.3 +- 2.9 mm/s
+speed hold, fluid all1.5: open 23.3 +- 6.2 mm/s, proprio 49.9 +- 9.8 mm/s, pressure 43.3 +- 2.2 mm/s, oracle 4.5 +- 3.9 mm/s
+speed hold, fluid lift0.5: open 78.1 +- 11.0 mm/s, proprio 86.8 +- 9.9 mm/s, pressure 68.8 +- 13.7 mm/s, oracle 72.1 +- 14.9 mm/s
+speed hold, fluid lift1.5: open 103.7 +- 37.1 mm/s, proprio 161.5 +- 8.4 mm/s, pressure 17.4 +- 5.5 mm/s, oracle 2.5 +- 3.4 mm/s
+speed hold, fluid all0.5, estimators retrained in that fluid: open 23.8 +- 7.7 mm/s, proprio 8.8 +- 5.2 mm/s, pressure 5.1 +- 3.3 mm/s, oracle 3.3 +- 2.9 mm/s
+  paired pressure - proprio: -3.7 +- 0.8 mm/s (se, n=20)
+speed hold, fluid all1.5, estimators retrained in that fluid: open 23.3 +- 6.2 mm/s, proprio 8.4 +- 4.6 mm/s, pressure 4.9 +- 4.2 mm/s, oracle 4.5 +- 3.9 mm/s
+  paired pressure - proprio: -3.6 +- 0.3 mm/s (se, n=20)
+speed hold, fluid lift0.5, estimators retrained in that fluid: open 78.1 +- 11.0 mm/s, proprio 72.2 +- 14.6 mm/s, pressure 71.8 +- 14.9 mm/s, oracle 72.1 +- 14.9 mm/s
+  paired pressure - proprio: -0.4 +- 0.1 mm/s (se, n=20)
+speed hold, fluid lift1.5, estimators retrained in that fluid: open 103.7 +- 37.1 mm/s, proprio 6.5 +- 3.3 mm/s, pressure 5.7 +- 4.3 mm/s, oracle 2.5 +- 3.4 mm/s
+  paired pressure - proprio: -0.9 +- 0.9 mm/s (se, n=20)
+heading hold, fluid all0.5: open 10.93 deg, imu 0.97 deg, proprio 4.27 deg, pressure 0.80 deg, oracle 0.82 deg
+heading hold, fluid all1.5: open 7.66 deg, imu 0.63 deg, proprio 0.78 deg, pressure 0.59 deg, oracle 0.46 deg
+heading hold, fluid lift0.5: open 3.10 deg, imu 1.38 deg, proprio 0.86 deg, pressure 1.15 deg, oracle 1.08 deg
+heading hold, fluid lift1.5: open 12.65 deg, imu 0.66 deg, proprio 1.25 deg, pressure 0.99 deg, oracle 0.63 deg
 
 ## Twist table: speed m/s / J per m at the cruise cadence
 

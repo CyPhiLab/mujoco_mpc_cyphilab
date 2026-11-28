@@ -281,7 +281,7 @@ def fig_robust(plt):
     gain = [r["both:diff"][T.index(t)] - r["proprio"][T.index(t)] for t in show]
     ax[0].bar(x, gain, w, color=[GRAY, C1, C2, C3, C4][k % 5], label="nominal" if v == "nominal_200ep" else v)
   ax[0].axhline(0, color=INK2, lw=0.8)
-  ax[0].set_xticks(np.arange(len(show)), [TARGET_LABEL[t] for t in show], fontsize=7)
+  ax[0].set_xticks(np.arange(len(show)), [TARGET_LABEL[t].replace(" ", "\n", 1) for t in show], fontsize=7)
   ax[0].set_ylabel("R2 gain from + differential")
   ax[0].set_title("Trained and tested in the same fluid", fontsize=10)
   ax[0].legend(fontsize=7)

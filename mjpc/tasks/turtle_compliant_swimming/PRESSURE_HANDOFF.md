@@ -1,5 +1,8 @@
 # Flipper pressure-sensing study: handoff
 
+> **Superseded:** the study is finished; see [PRESSURE_STUDY.md](PRESSURE_STUDY.md) for the
+> results. These notes are kept as the record of the hand-off state.
+
 **Question from the team.** Would pressure sensors built into the front flippers let the
 sea-turtle robot swim or behave better? Answer it as far as simulation can, and be explicit
 about what it can't answer.
