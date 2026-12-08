@@ -1,0 +1,54 @@
+<mujoco model="SpiRob Task-Space Tracking">
+  <!-- Task-space tracking with tendon_clf's SpiRob (spirob_horz_control.xml): the tracked marker
+       (marker_seg_14_2, as in tendon_clf/robot.py) follows the red mocap target. Drag the target in
+       the GUI (double-click it, then Ctrl + right-drag; add Shift to move horizontally) or script
+       data->mocap_pos. spirob.xml and assets/ are copied from tendon_clf/external/spirob_mujoco/models
+       at build time (see tasks/CMakeLists.txt). -->
+  <include file="../common.xml"/>
+
+  <!-- MJPC needs its cost sensors first, so they come before spirob.xml (which has its own sensors). -->
+  <sensor>
+    <!-- user="norm weight lower upper": norm 0 = quadratic -->
+    <user name="Tip Position" dim="3" user="0 100.0 0.0 1000.0"/>
+    <user name="Effort" dim="3" user="0 0.01 0.0 1.0"/>
+    <user name="Joint Velocity" dim="48" user="0 0.001 0.0 0.1"/>
+    <framepos name="tip_position" objtype="site" objname="marker_seg_14_2"/>
+  </sensor>
+
+  <include file="spirob.xml"/>
+
+  <!-- As in spirob_horz_control.xml: adjacent segments are stopped by joint limits, not collision. -->
+  <option><flag filterparent="enable"/></option>
+
+  <size memory="64M"/>
+
+  <custom>
+    <numeric name="agent_planner" data="0"/>
+    <numeric name="agent_horizon" data="1.0"/>
+    <numeric name="agent_timestep" data="0.005"/>
+    <numeric name="sampling_trajectories" data="32"/>
+    <numeric name="sampling_spline_points" data="4"/>
+    <numeric name="sampling_exploration" data="0.2"/>
+    <numeric name="gradient_spline_points" data="6"/>
+    <numeric name="estimator" data="0"/>
+  </custom>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <global azimuth="160" elevation="-20"/>
+  </visual>
+
+  <worldbody>
+    <light pos="0 0 3.5" dir="0 0 -1" directional="true"/>
+    <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane" material="blue_grid"/>
+    <body name="target" mocap="true" pos="0.000135 0.340464 0.026272">
+      <geom name="target_vis" type="sphere" size="0.01" rgba="1 0.2 0.2 0.9" contype="0" conaffinity="0"/>
+    </body>
+  </worldbody>
+
+  <keyframe>
+    <!-- tendon_clf's start: its 'init' keyframe settled 5 s at the least pull (ctrl clamps to -0.1).
+         Tip at (0.000135, 0.340464, 0.026272); the target starts on it. -->
+    <key name="home" qpos="7.304290565137381e-05 -0.21272387189495445 0.00010751112837922486 -0.16213884437509196 9.237154049941198e-05 -0.11516950376508356 4.556521487721435e-05 -0.07137988036713072 -1.426592852243278e-05 -0.02929755311546617 -6.53377773283486e-05 0.012663196615138688 -6.546120587070337e-05 0.054631647262106 2.3343910888557195e-05 0.09334680946312489 0.00020868572333245243 0.12185365602688937 0.0004622257946309427 0.1306449201095179 0.0007034211264523717 0.10324872600977075 0.0002736098557053334 0.0387271685465432 -0.0007940668624780648 -0.0007632779498210605 -0.001203822459324986 -0.002012281394012388 -0.00114509655036321 0.00018750721994328028 -0.0012628364955302623 0.0005456549581703789 -0.0015537778050326522 -0.0007643149574149324 -0.0018958662046343546 -0.003390900038689051 0.020371753388394483 0.008338015073311139 -0.00206420760653402 -0.0017115426714359898 -0.0017426270014352571 0.00013372444281772628 -0.0014276825418676642 0.0010975802501713059 -0.0011450859318480131 0.0016423399595024326 -0.0009757536073228442 0.0018016566067547582" ctrl="-0.1 -0.1 -0.1" mpos="0.000135 0.340464 0.026272" mquat="1 0 0 0"/>
+  </keyframe>
+</mujoco>

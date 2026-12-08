@@ -43,6 +43,7 @@
 #include "mjpc/tasks/pterosaur/pterosaur.h"
 #include "mjpc/tasks/shadow_reorient/hand.h"
 #include "mjpc/tasks/spirob/spirob.h"
+#include "mjpc/tasks/spirob_track/spirob_track.h"
 #include "mjpc/tasks/swimmer/swimmer.h"
 #include "mjpc/tasks/walker/walker.h"
 
@@ -74,6 +75,7 @@ std::vector<std::shared_ptr<Task>> GetTasks() {
       std::make_shared<Rubik>(),
       std::make_shared<ShadowReorient>(),
       std::make_shared<Spirob>(),
+      std::make_shared<SpirobTrack>(),
       std::make_shared<Quadrotor>(),
       std::make_shared<QuadrupedFlat>(),
       std::make_shared<QuadrupedHill>(),

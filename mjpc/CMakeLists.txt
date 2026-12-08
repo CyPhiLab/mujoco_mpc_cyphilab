@@ -86,6 +86,8 @@ add_library(
   tasks/shadow_reorient/hand.h
   tasks/spirob/spirob.cc
   tasks/spirob/spirob.h
+  tasks/spirob_track/spirob_track.cc
+  tasks/spirob_track/spirob_track.h
   tasks/quadrotor/quadrotor.cc
   tasks/quadrotor/quadrotor.h
   tasks/quadruped/quadruped.cc
@@ -253,3 +255,17 @@ endif()
 include(FetchContent)
 FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
 FetchContent_MakeAvailable(json)
+
+# Headless replay of a recorded target path through the SpiRob Track task (tasks/spirob_track).
+add_executable(spirob_track_replay tasks/spirob_track/replay.cc)
+target_link_libraries(spirob_track_replay libmjpc mujoco::mujoco threadpool Threads::Threads)
+target_include_directories(spirob_track_replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_options(spirob_track_replay PUBLIC ${MJPC_COMPILE_OPTIONS})
+target_link_options(spirob_track_replay PRIVATE ${MJPC_LINK_OPTIONS})
+
+# Offline MJPC plan of a feasible tip trajectory along a desired path (tasks/spirob_track).
+add_executable(spirob_track_plan tasks/spirob_track/plan.cc)
+target_link_libraries(spirob_track_plan libmjpc mujoco::mujoco threadpool Threads::Threads)
+target_include_directories(spirob_track_plan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_options(spirob_track_plan PUBLIC ${MJPC_COMPILE_OPTIONS})
+target_link_options(spirob_track_plan PRIVATE ${MJPC_LINK_OPTIONS})
