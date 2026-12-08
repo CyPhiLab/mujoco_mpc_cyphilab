@@ -261,7 +261,7 @@ void UpdateProfiler(mj::Simulate* sim) {
   memset(sim->figcost.linepnt, 0, mjMAXLINE*sizeof(int));
 
   // number of islands that have diagnostics
-  int nisland = mjMIN(sim->d->solver_nisland, mjNISLAND);
+  int nisland = sim->d->nefc ? mjMAX(1, mjMIN(sim->d->nisland, mjNISLAND)) : 0;
 
   // iterate over islands
   for (int k=0; k < nisland; k++) {
@@ -291,7 +291,7 @@ void UpdateProfiler(mj::Simulate* sim) {
       sim->figconstraint.linedata[start + 4][2*i] = i;
 
       // y
-      int nefc = nisland == 1 ? sim->d->nefc : sim->d->island_efcnum[k];
+      int nefc = nisland == 1 ? sim->d->nefc : sim->d->island_nefc[k];
       sim->figconstraint.linedata[start + 0][2*i+1] = nefc;
       const mjSolverStat* stat = sim->d->solver + k*mjNSOLVER + i;
       sim->figconstraint.linedata[start + 1][2*i+1] = stat->nactive;
@@ -557,7 +557,7 @@ void UpdateInfoText(mj::Simulate* sim,
     }
 
     // add islands if enabled
-    if (mjENABLED(mjENBL_ISLAND)) {
+    if (!mjDISABLED(mjDSBL_ISLAND)) {
       char tmp[20];
       mju::sprintf_arr(tmp, "\n%d", d->nisland);
       mju::strcat_arr(content, tmp);
@@ -576,9 +576,6 @@ void UpdateWatch(mj::Simulate* sim) {
   // clear
   sim->ui0.sect[SECT_WATCH].item[2].multi.nelem = 1;
   mju::strcpy_arr(sim->ui0.sect[SECT_WATCH].item[2].multi.name[0], "invalid field");
-
-  // prepare symbols needed by xmacro
-  MJDATA_POINTERS_PREAMBLE(sim->m);
 
   // find specified field in mjData arrays, update value
   #define X(TYPE, NAME, NR, NC)                                                                  \
@@ -619,7 +616,6 @@ void MakePhysicsSection(mj::Simulate* sim, int oldstate) {
     {mjITEM_EDITNUM,   "Noslip Tol",    2, &(opt->noslip_tolerance),  "1 0 1"},
     {mjITEM_EDITINT,   "CCD Iter",      2, &(opt->ccd_iterations),    "1 0 1000"},
     {mjITEM_EDITNUM,   "CCD Tol",       2, &(opt->ccd_tolerance),     "1 0 1"},
-    {mjITEM_EDITNUM,   "API Rate",      2, &(opt->apirate),           "1 0 1000"},
     {mjITEM_EDITINT,   "SDF Iter",      2, &(opt->sdf_iterations),    "1 1 20"},
     {mjITEM_EDITINT,   "SDF Init",      2, &(opt->sdf_initpoints),    "1 1 100"},
     {mjITEM_SEPARATOR, "Physical Parameters", 1},
@@ -1461,7 +1457,7 @@ void UiEvent(mjuiState* state) {
   // 3D scroll
   if (state->type==mjEVENT_SCROLL && state->mouserect==3 && m) {
     // emulate vertical mouse motion = 2% of window height
-    mjv_moveCamera(m, mjMOUSE_ZOOM, 0, -zoom_increment*state->sy, &sim->scn, &sim->cam);
+    mjv_moveCamera(m, mjMOUSE_ZOOM, 0, -zoom_increment*state->sy, &sim->cam);
 
     return;
   }
@@ -1580,7 +1576,7 @@ void UiEvent(mjuiState* state) {
                       &sim->scn, &sim->pert);
     else
       mjv_moveCamera(m, action, state->dx/r.height, -state->dy/r.height,
-                     &sim->scn, &sim->cam);
+                     &sim->cam);
 
     return;
   }

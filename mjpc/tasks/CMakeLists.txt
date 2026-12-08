@@ -16,6 +16,71 @@
 # built binary.
 
 
+# Robots whose models live in sibling checkouts (../ptero_sim, ../spirob_mujoco, ../tendon_clf):
+# their copy steps run only when the checkout exists, so a missing one does not break the build.
+set(_PTERO_CMDS)
+if(EXISTS ${CMAKE_SOURCE_DIR}/../ptero_sim/pterosaur.xml)
+  set(_PTERO_CMDS
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_SOURCE_DIR}/../ptero_sim/pterosaur.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur.xml
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/../ptero_sim/assets
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/assets
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_SOURCE_DIR}/../ptero_sim/scene.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_scene.xml
+    COMMAND ${Python_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/pterosaur/prepare_model.py
+            robot
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_modified.xml
+    COMMAND ${Python_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/pterosaur/prepare_model.py
+            scene
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_scene.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_scene_modified.xml
+  
+  )
+endif()
+set(_SPIROB_CMDS)
+if(EXISTS ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/spirob.xml)
+  set(_SPIROB_CMDS
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/spirob.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob.xml
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/assets
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob/assets
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/scene.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_scene.xml
+    COMMAND patch -o ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_modified.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob.xml
+            <${CMAKE_CURRENT_SOURCE_DIR}/spirob/spirob.xml.patch
+    COMMAND patch -o ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_scene_modified.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_scene.xml
+            <${CMAKE_CURRENT_SOURCE_DIR}/spirob/spirob_scene.xml.patch
+  
+  )
+endif()
+# SpiRob task-space tracking: the exact model tendon_clf simulates (spirob_horz_control.xml).
+set(SPIROB_TRACK_TENDON_CLF_DIR ${CMAKE_SOURCE_DIR}/../tendon_clf CACHE PATH
+    "tendon_clf checkout providing the spirob_track model")
+set(_SPIROB_TRACK_CMDS)
+if(EXISTS ${SPIROB_TRACK_TENDON_CLF_DIR}/external/spirob_mujoco/models/spirob.xml)
+  set(_SPIROB_TRACK_CMDS
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${SPIROB_TRACK_TENDON_CLF_DIR}/external/spirob_mujoco/models/spirob.xml
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob_track/spirob.xml
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${SPIROB_TRACK_TENDON_CLF_DIR}/external/spirob_mujoco/models/assets
+            ${CMAKE_CURRENT_BINARY_DIR}/spirob_track/assets
+  )
+else()
+  message(WARNING "spirob_track: no tendon_clf checkout at ${SPIROB_TRACK_TENDON_CLF_DIR}")
+endif()
+
 add_custom_target(
   copy_model_resources ALL
   ## dm_control models
@@ -126,11 +191,11 @@ add_custom_target(
   ## Cube solve task
   # copy cube model from MuJoCo
   COMMAND ${CMAKE_COMMAND} -E copy
-          ${mujoco_SOURCE_DIR}/model/cube/cube_3x3x3.xml
+          ${CMAKE_CURRENT_SOURCE_DIR}/rubik/cube_model/cube_3x3x3.xml
           ${CMAKE_CURRENT_BINARY_DIR}/rubik/cube_3x3x3.xml
   # copy cube assets from MuJoCo
   COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${mujoco_SOURCE_DIR}/model/cube/assets
+          ${CMAKE_CURRENT_SOURCE_DIR}/rubik/cube_model/assets
           ${CMAKE_CURRENT_BINARY_DIR}/rubik/assets
   # modified cube model for task
   COMMAND patch -o ${CMAKE_CURRENT_BINARY_DIR}/rubik/cube_3x3x3_modified.xml
@@ -201,43 +266,10 @@ add_custom_target(
           ${CMAKE_CURRENT_BINARY_DIR}/manipulation/merge_panda_robotiq.py
           ${CMAKE_CURRENT_BINARY_DIR}/manipulation/panda_robotiq.xml
           
-  # Pterosaur quadruped robot
-  COMMAND ${CMAKE_COMMAND} -E copy
-          ${CMAKE_SOURCE_DIR}/../ptero_sim/pterosaur.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur.xml
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_SOURCE_DIR}/../ptero_sim/assets
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/assets
-  COMMAND ${CMAKE_COMMAND} -E copy
-          ${CMAKE_SOURCE_DIR}/../ptero_sim/scene.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_scene.xml
-  COMMAND ${Python_EXECUTABLE}
-          ${CMAKE_CURRENT_SOURCE_DIR}/pterosaur/prepare_model.py
-          robot
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_modified.xml
-  COMMAND ${Python_EXECUTABLE}
-          ${CMAKE_CURRENT_SOURCE_DIR}/pterosaur/prepare_model.py
-          scene
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_scene.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/pterosaur/pterosaur_scene_modified.xml
-
-  # SpiRob continuum robot
-  COMMAND ${CMAKE_COMMAND} -E copy
-          ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/spirob.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob.xml
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/assets
-          ${CMAKE_CURRENT_BINARY_DIR}/spirob/assets
-  COMMAND ${CMAKE_COMMAND} -E copy
-          ${CMAKE_SOURCE_DIR}/../spirob_mujoco/robot/scene.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_scene.xml
-  COMMAND patch -o ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_modified.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob.xml
-          <${CMAKE_CURRENT_SOURCE_DIR}/spirob/spirob.xml.patch
-  COMMAND patch -o ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_scene_modified.xml
-          ${CMAKE_CURRENT_BINARY_DIR}/spirob/spirob_scene.xml
-          <${CMAKE_CURRENT_SOURCE_DIR}/spirob/spirob_scene.xml.patch
+  # Pterosaur, SpiRob, SpiRob tracking (optional, see above)
+  ${_PTERO_CMDS}
+  ${_SPIROB_CMDS}
+  ${_SPIROB_TRACK_CMDS}
 
   # Crab swimming robot (floating base swimming in fluid)
   COMMAND ${CMAKE_COMMAND} -E copy

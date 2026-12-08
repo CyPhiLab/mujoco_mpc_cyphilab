@@ -197,7 +197,7 @@ double DefaultParameterValue(const mjModel* model, std::string_view name) {
   int id =
       mj_name2id(model, mjOBJ_NUMERIC, absl::StrCat("residual_", name).c_str());
   if (id == -1) {
-    mju_error_s("Parameter '%s' not found", std::string(name).c_str());
+    mju_error("Parameter '%s' not found", std::string(name).c_str());
     return 0;
   }
   return model->numeric_data[model->numeric_adr[id]];
@@ -209,7 +209,7 @@ int ParameterIndex(const mjModel* model, std::string_view name) {
       mj_name2id(model, mjOBJ_NUMERIC, absl::StrCat("residual_", name).c_str());
 
   if (id == -1) {
-    mju_error_s("Parameter '%s' not found", std::string(name).c_str());
+    mju_error("Parameter '%s' not found", std::string(name).c_str());
   }
 
   int i;
@@ -564,7 +564,7 @@ mjtNum Ground(const mjModel* model, const mjData* data, const mjtNum pos[3],
   const mjtByte default_geomgroup[6] = {1, 0, 0, 0, 0, 0};
   const mjtByte* query_geomgroup = geomgroup ? geomgroup : default_geomgroup;
   mjtNum dist = mj_ray(model, data, query, down, query_geomgroup, flg_static,
-                       bodyexclude, &geomid);
+                       bodyexclude, &geomid, nullptr);
 
   if (dist < 0) {  // SHOULD NOT OCCUR
     mju_error("no group 0 geom detected by raycast");

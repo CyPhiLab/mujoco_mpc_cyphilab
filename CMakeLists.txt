@@ -56,7 +56,7 @@ set(MUJOCO_BUILD_TESTS OFF)
 set(MUJOCO_TEST_PYTHON_UTIL OFF)
 
 set(MUJOCO_MPC_MUJOCO_GIT_TAG
-    088079eff0450e32b98ee743141780ed68307506
+    86d5b4407bb22242dfed458c1be8d7e0997ed492  # 4.1.0, the version tendon_clf uses
     CACHE STRING "Git revision for MuJoCo."
 )
 

@@ -69,7 +69,7 @@ void CrossEntropyPlanner::Initialize(mjModel* model, const Task& task) {
       GetNumberOrDefault(std::max(num_trajectory_ / 10, 2), model, "n_elite");
 
   if (num_trajectory_ > kMaxTrajectory) {
-    mju_error_i("Too many trajectories, %d is the maximum allowed.",
+    mju_error("Too many trajectories, %d is the maximum allowed.",
                 kMaxTrajectory);
   }
 }
